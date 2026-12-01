@@ -84,6 +84,13 @@ set +a
 : "${NODE20_VERSION:?NODE20_VERSION missing in $ENV_FILE}"
 : "${SDK_VERSION:?SDK_VERSION missing in $ENV_FILE}"
 
+# curl 7.61 (Loongnix 8) does not know --retry-all-errors; 7.71+ does.
+CURL_VERSION=$(curl --version | awk 'NR==1{print $2}')
+CURL_OPTS=(-fSL --retry 3 --connect-timeout 20 --speed-limit 1024 --speed-time 90)
+if [[ "$(printf '%s\n' "7.71.0" "$CURL_VERSION" | sort -V | head -n1)" == "7.71.0" ]]; then
+    CURL_OPTS+=(--retry-all-errors)
+fi
+
 # git refuses to read a repo owned by another uid (container runs as root).
 git config --global --add safe.directory "$REPO_ROOT" 2>/dev/null || true
 
@@ -173,8 +180,8 @@ if [[ ! -x "$SDK_DIR/dotnet" ]]; then
         # Both releases ship the same file name, so key the cached tarball by ABI.
         SDK_SRC="$CACHE_DIR/assets/$ABI-$(basename "$SDK_URL")"
         if [[ ! -f "$SDK_SRC" ]]; then
-            log "downloading $SDK_URL"
-            curl -fSL --retry 3 --retry-all-errors -o "$SDK_SRC.part" "$SDK_URL"
+            log "downloading $SDK_URL (curl $CURL_VERSION)"
+            curl "${CURL_OPTS[@]}" -o "$SDK_SRC.part" "$SDK_URL"
             mv "$SDK_SRC.part" "$SDK_SRC"
         fi
     fi
@@ -212,20 +219,14 @@ fetch_cached() {
         return 0
     fi
     mkdir -p "$(dirname "$dest")"
-    # --retry-all-errors only exists in curl >= 7.71 (Loongnix 8 ships 7.61).
-    local opts=(-fSL --retry 2 --connect-timeout 20 --speed-limit 1024 --speed-time 60)
-    if [[ "$(printf '%s\n' "7.71.0" "$(curl --version | awk 'NR==1{print $2}')" \
-            | sort -V | head -n1)" == "7.71.0" ]]; then
-        opts+=(--retry-all-errors)
-    fi
     local attempt
     for attempt in 1 2 3 4 5; do
-        if [[ -s "$dest" ]] && curl "${opts[@]}" -C - -o "$dest" "$url" \
+        if [[ -s "$dest" ]] && curl "${CURL_OPTS[@]}" -C - -o "$dest" "$url" \
                 && valid_tgz "$dest"; then
             return 0
         fi
         rm -f "$dest"
-        if curl "${opts[@]}" -o "$dest" "$url" && valid_tgz "$dest"; then
+        if curl "${CURL_OPTS[@]}" -o "$dest" "$url" && valid_tgz "$dest"; then
             return 0
         fi
         log "download attempt $attempt failed: $(basename "$dest")"
