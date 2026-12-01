@@ -187,7 +187,11 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}.git" "$work"
           git -C "$work" fetch -q --depth 1 https://github.com/actions/runner.git \
             "refs/tags/v${{ inputs.version }}:refs/tags/v${{ inputs.version }}"
+          # release.sh checks out the upstream tag inside this clone, which
+          # makes .github/loongarch (script + patches) disappear. Stage them
+          # outside the clone before that happens.
+          cp -a "$work/.github/loongarch" "$RUNNER_TEMP/loongarch-scripts"
           SRC_REPO="$work" \
-            "$work/.github/loongarch/release.sh" \
+            "$RUNNER_TEMP/loongarch-scripts/release.sh" \
               --version "${{ inputs.version }}" \
               --draft "${{ inputs.draft }}"

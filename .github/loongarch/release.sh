@@ -89,7 +89,9 @@ done
 git -C "$SRC_REPO" -c user.name="loongarch-bot" \
     -c user.email="loongarch-bot@users.noreply.github.com" \
     commit -q -am "Release linux-loongarch64 runner (${TAG})"
-git -C "$SRC_REPO" tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION"
+git -C "$SRC_REPO" -c user.name="loongarch-bot" \
+    -c user.email="loongarch-bot@users.noreply.github.com" \
+    tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION"
 
 log "pushing $TAG"
 git -C "$SRC_REPO" push -q "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
