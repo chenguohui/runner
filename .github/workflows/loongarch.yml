@@ -96,16 +96,23 @@ jobs:
           VERSION: ${{ inputs.version }}
           ABI: ${{ matrix.abi }}
           CACHE: ${{ vars.LOONGARCH_CACHE_DIR || '/srv/loongarch-cache' }}
+          TAR_OPTIONS: --numeric-owner
         run: |
           set -euo pipefail
+          : "${CACHE:?set the repository variable LOONGARCH_CACHE_DIR}"
           work="$RUNNER_TEMP/loongarch-src"
-          rm -rf "$work"
-          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" \
-            "https://github.com/${GITHUB_REPOSITORY}.git" "$work"
-          git -C "$work" fetch -q --depth 1 https://github.com/actions/runner.git \
-            "refs/tags/v${VERSION}:refs/tags/v${VERSION}"
+          upstream="$RUNNER_TEMP/upstream-$VERSION"
+          rm -rf "$work" "$upstream"
+          mkdir -p "$work" "$upstream"
+          # No git clone here: git 2.27 inside the Loongnix 8 container aborts
+          # with "sigprocmask ... Invalid argument" when it forks the https
+          # remote helper. Plain tarballs work on both ABIs.
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/heads/${GITHUB_REF_NAME}.tar.gz" \
+            | tar -xz -C "$work" --strip-components=1
+          curl -fsSL "https://github.com/actions/runner/archive/refs/tags/v${VERSION}.tar.gz" \
+            | tar -xz -C "$upstream" --strip-components=1
           "$work/.github/loongarch/build.sh" \
-            --abi "$ABI" --version "$VERSION" \
+            --abi "$ABI" --version "$VERSION" --source "$upstream" \
             --cache "$CACHE" --out "$CACHE/out"
 
       - name: Report result

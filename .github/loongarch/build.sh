@@ -14,6 +14,9 @@
 #                         the NuGet package cache. Default: ~/.cache/actions-runner-loongarch
 #   --out DIR             Where to put the final tarball + sha256. Default: <cache>/out
 #   --sdk-tgz FILE        Use a local .NET SDK tarball instead of downloading SDK_URL.
+#   --source DIR          Use a pre-extracted actions/runner source tree (for
+#                         hosts where `git clone`/`git fetch` does not work, e.g.
+#                         the Loongnix 8 container: sigprocmask EINVAL).
 #   --keep                Keep the scratch source tree (debugging).
 #   --no-smoke            Skip the post-build smoke test.
 #
@@ -30,6 +33,7 @@ VERSION=""
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/actions-runner-loongarch}"
 OUT_DIR=""
 SDK_TGZ=""
+SOURCE_DIR=""
 KEEP=0
 SKIP_SMOKE=0
 
@@ -47,6 +51,7 @@ while [[ $# -gt 0 ]]; do
         --cache)    CACHE_DIR="${2:?}"; shift 2 ;;
         --out)      OUT_DIR="${2:?}"; shift 2 ;;
         --sdk-tgz)  SDK_TGZ="${2:?}"; shift 2 ;;
+        --source)   SOURCE_DIR="${2:?}"; shift 2 ;;
         --keep)     KEEP=1; shift ;;
         --no-smoke) SKIP_SMOKE=1; shift ;;
         -h|--help)  usage; exit 0 ;;
@@ -82,17 +87,21 @@ set +a
 # git refuses to read a repo owned by another uid (container runs as root).
 git config --global --add safe.directory "$REPO_ROOT" 2>/dev/null || true
 
-if [[ -z "$VERSION" ]]; then
-    VERSION=$(git -C "$REPO_ROOT" tag -l 'v*' \
-        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-        | sed 's/^v//' | sort -V | tail -1)
-fi
-[[ -n "$VERSION" ]] || die "could not determine upstream version; pass --version"
+if [[ -z "$SOURCE_DIR" ]]; then
+    if [[ -z "$VERSION" ]]; then
+        VERSION=$(git -C "$REPO_ROOT" tag -l 'v*' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sed 's/^v//' | sort -V | tail -1)
+    fi
+    [[ -n "$VERSION" ]] || die "could not determine upstream version; pass --version"
 
-if ! git -C "$REPO_ROOT" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
-    log "fetching upstream tag v$VERSION"
-    git -C "$REPO_ROOT" fetch --tags https://github.com/actions/runner.git \
-        "refs/tags/v$VERSION:refs/tags/v$VERSION"
+    if ! git -C "$REPO_ROOT" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+        log "fetching upstream tag v$VERSION"
+        git -C "$REPO_ROOT" fetch --tags https://github.com/actions/runner.git \
+            "refs/tags/v$VERSION:refs/tags/v$VERSION"
+    fi
+else
+    [[ -n "$VERSION" ]] || die "--source requires --version"
 fi
 
 WORK_DIR="$CACHE_DIR/work/$ABI-$VERSION"
@@ -106,7 +115,13 @@ log "work : $WORK_DIR"
 # ---------------------------------------------------------------- source tree
 rm -rf "$WORK_DIR"
 mkdir -p "$WORK_DIR"
-git -C "$REPO_ROOT" archive --format=tar "v$VERSION" | tar -x -C "$WORK_DIR"
+if [[ -n "$SOURCE_DIR" ]]; then
+    [[ -d "$SOURCE_DIR/src" ]] || die "--source is not an actions/runner tree: $SOURCE_DIR"
+    log "using source tree $SOURCE_DIR"
+    tar -C "$SOURCE_DIR" -cf - . | tar -C "$WORK_DIR" -xf -
+else
+    git -C "$REPO_ROOT" archive --format=tar "v$VERSION" | tar -x -C "$WORK_DIR"
+fi
 
 src_version=$(cat "$WORK_DIR/src/runnerversion")
 [[ "$src_version" == "$VERSION" ]] \

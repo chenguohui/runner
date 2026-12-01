@@ -282,3 +282,4 @@ docker run -d --name loongarch-abi2 --restart=always \
 | `BuildConstants.cs` 报 `CS1010: Newline in constant` | 镜像缺 `glibc-langpack-en`，MSBuild 把 locale 警告混进了 `git rev-parse HEAD` 的输出 |
 | lns8 `dnf` 报 `sigaction(SIGINT,,) error` | 某些 repo 元数据不可达，安装时加 `--setopt=skip_if_unavailable=1` |
 | `tar` 报 `Assertion ... nss-systemd ... Aborted` | 容器有 nss-systemd 但没有 systemd；build.sh 已通过 `TAR_OPTIONS=--numeric-owner` 规避 |
+| lns8 里 `git clone/fetch` 报 `sigprocmask ... Invalid argument` 或 `BUG: run-command.c:518` | git 2.27 + glibc 2.28 在 LoongArch 上的问题；workflow 的 build job 改用 codeload tarball，本地用 `build.sh --source <上游解压目录>` |
