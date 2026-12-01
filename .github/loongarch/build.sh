@@ -149,6 +149,16 @@ Hint: cd $WORK_DIR && git apply --reject $(basename "$p")"
     log "applied $(basename "$p")"
 done
 
+# Make the node version assignments overridable from the environment. Doing it
+# here (instead of in the patch) keeps the patch independent of the exact node
+# versions a given upstream tag pins.
+sed -i -E 's/^NODE20_VERSION="([0-9][^"]*)"/NODE20_VERSION="${NODE20_VERSION:-\1}"/' \
+    "$WORK_DIR/src/Misc/externals.sh"
+sed -i -E 's/^NODE24_VERSION="([0-9][^"]*)"/NODE24_VERSION="${NODE24_VERSION-\1}"/' \
+    "$WORK_DIR/src/Misc/externals.sh"
+grep -q '^NODE20_VERSION="${NODE20_VERSION:-' "$WORK_DIR/src/Misc/externals.sh" \
+    || die "could not make NODE20_VERSION overridable in externals.sh"
+
 # src/dir.proj calls `git rev-parse HEAD` and `git update-index`, so the build
 # tree must be a git repository even though it came from `git archive`.
 git -C "$WORK_DIR" init -q

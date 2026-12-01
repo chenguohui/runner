@@ -338,6 +338,10 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
 
    同时检查 `abiX.env`：SDK 版本（取 LoongArch 最新 8.0.1xx）、node 版本（跟随
    上游 NODE20/NODE24 版本，ABI1.0 注意 node24 仍然只能桥接）。
+
+   补丁 0005 只追加 loongarch 分支、不绑定具体 node 版本；externals.sh 里的
+   `NODE20_VERSION/NODE24_VERSION` 由 build.sh 用 sed 改成可被环境变量覆盖，
+   所以 2.337.0 / 2.338.0 / 2.338.1 / 2.338.2 等 tag 都能直接复用同一套补丁。
 4. 冒烟通过后再次触发，`publish=true` 发布。
 
 ## 已知限制
