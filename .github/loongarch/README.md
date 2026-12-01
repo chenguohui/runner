@@ -194,6 +194,88 @@ docker run -d --name loongarch-abi2 --restart=always \
 容器以 root 运行，必须设置 `RUNNER_ALLOW_RUNASROOT=1`（entrypoint 已内置）。
 换 token / 重建容器时用 `--recreate`。
 
+## 在 lns8 物理机上原生部署 abi1.0 runner
+
+lns23 上跑 lns8 容器不稳定（worker 会随机崩、取消后卡死），可以直接把 abi1.0
+runner 装在 lns8 物理机上。构建产物不再依赖共享缓存，而是走 GitHub artifact
+（workflow 已改成 upload/download-artifact）。
+
+**1. 依赖**（lns8 是 dnf）：
+
+```bash
+sudo dnf install -y git curl tar patch which libicu libatomic glibc-langpack-en
+```
+
+**2. 缓存目录**（和 lns23 上同名即可，两台机器各存各的）：
+
+```bash
+sudo mkdir -p /srv/loongarch-cache
+sudo chown -R "$USER":"$USER" /srv/loongarch-cache
+```
+
+**3. 取 runner 包**（从 lns23 上拷 2.338.2 的 bridge 版，不要用 2.337.0 那个只有
+node22 的包）：
+
+```bash
+scp chenguohui@<lns23-host>:/srv/loongarch-cache/out/actions-runner-linux-loongarch64-2.338.2-abi1.0.tar.gz ~/
+mkdir -p ~/actions-runner-abi1
+tar xzf ~/actions-runner-linux-loongarch64-2.338.2-abi1.0.tar.gz -C ~/actions-runner-abi1
+```
+
+**4. 注册**（token 获取方式见上一节）：
+
+```bash
+cd ~/actions-runner-abi1
+./config.sh --url https://github.com/chenguohui/runner --token <TOKEN> \
+  --name loongarch-abi1.0 --labels linux,loongarch64,abi1.0 \
+  --work _work --disableupdate --unattended --replace
+```
+
+`--replace` 会顶掉同名 runner（也就是旧容器里那个）。记得在 lns23 上
+`docker rm -f loongarch-abi1.0`，否则旧容器会一直 Conflict 重连。
+
+**5. 代理写进 `.env`**（runner 启动时会 source 它，job 里的 curl/git/nuget 都用：
+
+```bash
+cat > .env <<'EOF'
+http_proxy=http://<proxy>:7890
+https_proxy=http://<proxy>:7890
+HTTP_PROXY=http://<proxy>:7890
+HTTPS_PROXY=http://<proxy>:7890
+no_proxy=localhost,127.0.0.1,10.140.*.*,192.168.*,*.local,*.loongnix.cn,loongnix.cn,nuget.loongnix.cn,lnuget.loongnix.cn
+NO_PROXY=localhost,127.0.0.1,10.140.*.*,192.168.*,*.local,*.loongnix.cn,loongnix.cn,nuget.loongnix.cn,lnuget.loongnix.cn
+EOF
+```
+
+**6. 前台试跑**，看到 `Listening for Jobs` 后 Ctrl-C：
+
+```bash
+./run.sh
+```
+
+**7. 装成 systemd 服务**（开机自启、崩溃自动拉起）：
+
+```bash
+sudo ./svc.sh install "$USER"
+sudo ./svc.sh start
+sudo ./svc.sh status
+```
+
+建议顺便放开 fd 上限：
+
+```bash
+sudo mkdir -p /etc/systemd/system/actions.runner.chenguohui-runner.loongarch-abi1.0.service.d
+printf '[Service]\nLimitNOFILE=65535\n' | sudo tee /etc/systemd/system/actions.runner.chenguohui-runner.loongarch-abi1.0.service.d/override.conf
+sudo systemctl daemon-reload && sudo ./svc.sh stop && sudo ./svc.sh start
+```
+
+**8. 预热缓存（可选）**：lns8 第一次构建要下 SDK/node，并 restore ~2G NuGet 包。
+局域网内可以直接从 lns23 拷：
+
+```bash
+rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsdk,nuget}/ /srv/loongarch-cache/
+```
+
 ## CI 前置条件
 
 1. **两个自托管 runner**，分别跑在 ABI 容器里，label 至少要包含：
