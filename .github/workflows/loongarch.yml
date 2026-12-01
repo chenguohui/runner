@@ -28,12 +28,12 @@ on:
         description: 'Create a GitHub release (requires abi=both)'
         required: true
         type: boolean
-        default: false
+        default: true
       draft:
         description: 'Create the release as a draft'
         required: true
         type: boolean
-        default: true
+        default: false
 
   schedule:
     # Weekly upstream check. Only opens an issue; never builds.

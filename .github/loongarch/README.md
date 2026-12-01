@@ -318,7 +318,7 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
 
 - tag：`v<version>-loongarch64`，指向「上游 tag + 补丁」的快照 commit；
 - 一个 release 带两个 ABI 资产 + 各自的 `.sha256` / `.provenance.txt`；
-- 默认 **draft**，人工确认后再发布；
+- `publish` 默认 `true`、`draft` 默认 `false`（dispatch 后直接发布）；需要先看草稿时把 `draft` 改成 `true`；
 - 若将来某个 ABI 必须改代码（补丁集不同），用
   `release.sh --tag-suffix -abi1.0` 单独发，两个 tag 分别对应各自快照。
 
