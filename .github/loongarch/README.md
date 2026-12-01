@@ -167,7 +167,7 @@ BUILDER_IMAGE=loongarch-builder:abi1.0 \
 
 | 宿主机路径 | 容器路径 | 用途 |
 |---|---|---|
-| `/srv/loongarch-cache` | 同路径 | **两个容器必须挂同一个目录到同一个路径**。build.sh 把产物写到 `$CACHE/out`，release job 从同一路径读；也缓存 SDK/node/nuget |
+| `/srv/loongarch-cache` | 同路径 | 本机的 SDK/node/nuget 缓存，build.sh 产物写在 `$CACHE/out`；产物随后通过 GitHub artifact 交给 release job，不需要跨机器共享这个目录 |
 | `/srv/loongarch-runner/<abi>/_work` | `/home/runner/_work` | job 工作区，持久化，避免每次重新 clone |
 | `/srv/loongarch-runner/<abi>/_diag` | `/home/runner/_diag` | runner 诊断日志 |
 
@@ -288,10 +288,11 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
    用 `config.sh --disableupdate` 注册。runner 自更新的下载地址会指向注册仓库的
    release，而 ABI 资产只在 `chenguohui/runner` 发布，自动更新会失败。
 
-2. **共享缓存目录**：两个容器把宿主机同一个目录挂到同一个路径（默认
-   `/srv/loongarch-cache`，可用仓库变量 `LOONGARCH_CACHE_DIR` 覆盖）。build job
-   把产物写进 `$CACHE/out`，release job 从同一路径读取 —— 这样就不需要
-   `upload-artifact`（JS action），bootstrap 阶段也能跑。
+2. **缓存目录**：每台构建机各自持有一个 `/srv/loongarch-cache`（仓库变量
+   `LOONGARCH_CACHE_DIR`），只做本机 SDK/node/nuget 缓存。build job 把产物写进
+   `$CACHE/out`，再用 `upload-artifact` 上传；release job 跑在 GitHub 托管的
+   `ubuntu-latest` 上，下载两个 artifact 后发布。因此 ABI1.0 和 ABI2.0 可以在
+   不同机器上，甚至一台在物理机、一台在容器里。
 
 3. **代理**：容器内没有网络配置，需要把 `http_proxy` / `https_proxy` /
    `no_proxy` 写进镜像的 `/etc/environment` 或 runner 的 `.env`。
@@ -306,13 +307,14 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
    - Actions 已启用（fork 默认不启用）；
    - 默认分支上要有 `.github/workflows/loongarch.yml`，`workflow_dispatch` 才会
      出现；
-   - 新建 environment `loongarch-release` 并加 required reviewers；
+   - 可选：新建 environment `loongarch-release`；要人工审批就加 required
+     reviewers，不想审批就留空（或者删掉 workflow 里的 `environment:` 行）；
    - **不要**给这个仓库加 `pull_request` 触发的自托管 job。
 
-6. **Bootstrap**：如果现有 ABI1.0 runner 是 2.337.0 那个只有 `externals/node22`
-   的包，它跑不了 JS action（`checkout`、`upload-artifact`）。本 workflow 全部
-   用 `run:` 步骤，所以它可以完成任务，产物落在共享缓存里；装上 bridge 版
-   runner 之后 JS action 才恢复正常。
+6. **Bootstrap**：build job 末尾的 `actions/upload-artifact` 是 JS action，需要
+   runner 能跑 node20/node24。用 2.338.2 的 bridge 包（`externals/node20` 是真
+   node20，`externals/node24` 里是 node22）没问题；2.337.0 那个只有
+   `externals/node22` 的旧包不要用来跑这个 workflow。
 
 ## 发布规则
 

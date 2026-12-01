@@ -50,7 +50,7 @@ jobs:
   upstream-check:
     if: github.event_name == 'schedule'
     timeout-minutes: 10
-    runs-on: [self-hosted, linux, loongarch64, abi2.0]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
@@ -156,13 +156,15 @@ jobs:
     needs: build
     if: inputs.publish
     timeout-minutes: 20
-    runs-on: [self-hosted, linux, loongarch64, abi2.0]
+    # GitHub-hosted: pulling the artifacts and uploading the release assets
+    # from here is much faster than from the LoongArch machines, and this job
+    # needs no LoongArch tooling (git + curl + jq only).
+    runs-on: ubuntu-latest
     environment: loongarch-release
     permissions:
       contents: write
     env:
       GITHUB_TOKEN: ${{ github.token }}
-      CACHE_DIR: ${{ vars.LOONGARCH_CACHE_DIR || '/srv/loongarch-cache' }}
     steps:
       - name: Download packages
         uses: actions/download-artifact@v4
@@ -180,7 +182,7 @@ jobs:
             echo "publish requires abi=both (one tag carries both assets)"
             exit 1
           fi
-          command -v jq >/dev/null || dnf install -y -q jq
+          command -v jq >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq jq; }
           work="$RUNNER_TEMP/loongarch-src"
           rm -rf "$work"
           git clone -q --depth 1 --branch "$GITHUB_REF_NAME" \
