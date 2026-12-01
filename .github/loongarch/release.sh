@@ -48,7 +48,7 @@ REPO="${GITHUB_REPOSITORY:-chenguohui/runner}"
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/actions-runner-loongarch}"
 SRC_REPO="${SRC_REPO:-$REPO_ROOT}"
 TAG="v${VERSION}-loongarch64${TAG_SUFFIX}"
-OUT_DIR="$CACHE_DIR/out"
+OUT_DIR="${ARTS_DIR:-$CACHE_DIR/out}"
 API="https://api.github.com/repos/$REPO"
 UPLOAD="https://uploads.github.com/repos/$REPO"
 

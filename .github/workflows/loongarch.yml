@@ -4,10 +4,10 @@ name: LoongArch release
 # tag plus the patch series in .github/loongarch, and optionally publishes a
 # GitHub release.
 #
-# Deliberately uses only `run:` steps (no JS actions such as checkout or
-# upload-artifact) so the workflow can also run on a LoongArch runner whose
-# node24 support is not fixed yet (bootstrap). Everything is done with git,
-# bash and curl.
+# Source acquisition and builds are plain bash/curl/tar (no checkout): the
+# Loongnix 8 container cannot run `git clone`, and a node24-less runner can
+# still execute `run:` steps. Only the artifact upload/download at the end use
+# JS actions, and those run after the build.
 #
 # Requirements on the self-hosted runners: see .github/loongarch/README.md.
 
@@ -119,6 +119,16 @@ jobs:
             --abi "$ABI" --version "$VERSION" --source "$upstream" \
             --cache "$CACHE" --out "$CACHE/out"
 
+      - name: Upload ${{ matrix.abi }} package
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-${{ matrix.abi }}
+          # The ABI1.0 runner may live on another machine, so packages travel
+          # through GitHub artifacts instead of the shared cache path.
+          path: ${{ vars.LOONGARCH_CACHE_DIR || '/srv/loongarch-cache' }}/out/actions-runner-linux-loongarch64-${{ inputs.version }}-${{ matrix.abi }}.tar.gz*
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Report result
         env:
           VERSION: ${{ inputs.version }}
@@ -140,7 +150,16 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
       CACHE_DIR: ${{ vars.LOONGARCH_CACHE_DIR || '/srv/loongarch-cache' }}
     steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: runner-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+
       - name: Create release
+        env:
+          ARTS_DIR: ${{ runner.temp }}/packages
         run: |
           set -euo pipefail
           if [ '${{ inputs.abi }}' != 'both' ]; then
