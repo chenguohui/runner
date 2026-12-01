@@ -49,6 +49,7 @@ concurrency:
 jobs:
   upstream-check:
     if: github.event_name == 'schedule'
+    timeout-minutes: 10
     runs-on: [self-hosted, linux, loongarch64, abi2.0]
     permissions:
       contents: read
@@ -85,6 +86,9 @@ jobs:
 
   build:
     if: github.event_name == 'workflow_dispatch'
+    # The ABI1.0 worker has wedged after a cancel before; never let a job
+    # hold the run (and the concurrency group) forever.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -127,6 +131,7 @@ jobs:
   release:
     needs: build
     if: inputs.publish
+    timeout-minutes: 20
     runs-on: [self-hosted, linux, loongarch64, abi2.0]
     environment: loongarch-release
     permissions:
