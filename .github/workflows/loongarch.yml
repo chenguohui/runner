@@ -104,17 +104,31 @@ jobs:
         run: |
           set -euo pipefail
           : "${CACHE:?set the repository variable LOONGARCH_CACHE_DIR}"
+          echo "http_proxy=${http_proxy:-<unset>} https_proxy=${https_proxy:-<unset>}"
+          echo "no_proxy=${no_proxy:-<unset>}"
           work="$RUNNER_TEMP/loongarch-src"
           upstream="$RUNNER_TEMP/upstream-$VERSION"
           rm -rf "$work" "$upstream"
           mkdir -p "$work" "$upstream"
-          # No git clone here: git 2.27 inside the Loongnix 8 container aborts
-          # with "sigprocmask ... Invalid argument" when it forks the https
-          # remote helper. Plain tarballs work on both ABIs.
-          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/heads/${GITHUB_REF_NAME}.tar.gz" \
-            | tar -xz -C "$work" --strip-components=1
-          curl -fsSL "https://github.com/actions/runner/archive/refs/tags/v${VERSION}.tar.gz" \
-            | tar -xz -C "$upstream" --strip-components=1
+
+          # No git clone here: git 2.27 on Loongnix 8 aborts with
+          # "sigprocmask ... Invalid argument" when it forks the https helper.
+          fetch() {
+            local url="$1" dest="$2"
+            echo "downloading $url"
+            curl -fSL --retry 3 --connect-timeout 20 --speed-limit 1024 --speed-time 90 \
+              -o "$dest" "$url" \
+              || { echo "::error::download failed: $url (proxy/DNS?)"; return 1; }
+            tar -tzf "$dest" >/dev/null \
+              || { echo "::error::not a valid tarball: $dest"; return 1; }
+          }
+          fetch "https://github.com/${GITHUB_REPOSITORY}/archive/refs/heads/${GITHUB_REF_NAME}.tar.gz" \
+            "$RUNNER_TEMP/repo.tgz"
+          fetch "https://github.com/actions/runner/archive/refs/tags/v${VERSION}.tar.gz" \
+            "$RUNNER_TEMP/upstream.tgz"
+          tar -xzf "$RUNNER_TEMP/repo.tgz" -C "$work" --strip-components=1
+          tar -xzf "$RUNNER_TEMP/upstream.tgz" -C "$upstream" --strip-components=1
+
           "$work/.github/loongarch/build.sh" \
             --abi "$ABI" --version "$VERSION" --source "$upstream" \
             --cache "$CACHE" --out "$CACHE/out"
