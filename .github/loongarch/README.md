@@ -60,16 +60,17 @@ ACTIONS_RUNNER_FORCED_INTERNAL_NODE_VERSION=node20
 
 ### SDK 资产准备（一次性）
 
-两个 ABI 的 8.0.134 SDK 是不同二进制，名字里必须带 ABI。把它们上传到 fork 的
-release（tag 建议 `loongarch-deps`），文件名要和 `abiX.env` 的 `SDK_URL` 完全一致：
+两个 ABI 的 8.0.134 SDK 是不同二进制，已经分别放在
+`chenguohui/dotnet-loongarch` 的 release 里：
 
-```
-dotnet-sdk-8.0.134-linux-loongarch64-abi1.0.tar.gz
-dotnet-sdk-8.0.134-linux-loongarch64-abi2.0.tar.gz
-```
+| ABI | release tag | asset |
+|---|---|---|
+| abi1.0 | `v8.0.134-abi1.0` | `dotnet-sdk-8.0.134-linux-loongarch64.tar.gz` |
+| abi2.0 | `v8.0.134-abi2.0` | `dotnet-sdk-8.0.134-linux-loongarch64.tar.gz` |
 
-网页上传即可：Releases → Draft a new release → tag 填 `loongarch-deps` → 上传两个
-文件 → 发布。build.sh 下载后会按 `SDK_SHA256` 校验。
+`abiX.env` 的 `SDK_URL` 已指向这两个地址，`SDK_SHA256` 与 GitHub 返回的 asset
+digest 一致（da832b08… / b8587965…）。因为两个 release 的文件名相同，build.sh
+会把 tarball 缓存成 `assets/<abi>-<文件名>`，避免互相覆盖。
 
 ## 本地构建
 
@@ -124,6 +125,74 @@ BUILDER_IMAGE=loongarch-builder:abi1.0 \
 
 设置 `BUILDER_IMAGE` 后 wrapper 会跳过 dnf。CI 里没有这层 wrapper，runner 容器
 本身就要预装上述依赖。
+
+## 自托管 runner 部署
+
+两个 runner 都跑在对应 ABI 的容器里，workflow 的 job 直接在这个容器内执行，
+所以容器本身要具备构建依赖。
+
+### 1. 取注册 token
+
+网页：仓库 Settings → Actions → Runners → New self-hosted runner，页面会给出
+`--token`。或者用 API（token 只能用一次、有效期 1 小时）：
+
+```bash
+PAT=ghp_xxx   # classic PAT 需要 repo scope；fine-grained 需要 Administration: read/write
+curl -fsS -X POST -H "Authorization: Bearer $PAT" \
+  https://api.github.com/repos/chenguohui/runner/actions/runners/registration-token \
+  | jq -r .token
+```
+
+### 2. 起容器
+
+```bash
+# ABI2.0
+./.github/loongarch/runner/setup-runner.sh \
+  --abi abi2.0 --token <TOKEN>
+
+# ABI1.0（复用已装好依赖的 builder 镜像，省一次 dnf）
+BUILDER_IMAGE=loongarch-builder:abi1.0 \
+  ./.github/loongarch/runner/setup-runner.sh --abi abi1.0 --token <TOKEN>
+```
+
+脚本做三件事：把「ABI 基础镜像 + 构建依赖 + runner 包 + entrypoint」做成
+`loongarch-runner:<abi>`；用 `--restart=always` 起容器；首启时用 token 注册
+（`--disableupdate`，之后 `.runner` 存在就不再注册）。
+
+默认 label：`linux,loongarch64,<abi>`，与 workflow 的
+`runs-on: [self-hosted, linux, loongarch64, abiX]` 对应；默认名
+`loongarch-<abi>`，可用 `--name/--labels` 覆盖。
+
+### 3. 挂载
+
+| 宿主机路径 | 容器路径 | 用途 |
+|---|---|---|
+| `/srv/loongarch-cache` | 同路径 | **两个容器必须挂同一个目录到同一个路径**。build.sh 把产物写到 `$CACHE/out`，release job 从同一路径读；也缓存 SDK/node/nuget |
+| `/srv/loongarch-runner/<abi>/_work` | `/home/runner/_work` | job 工作区，持久化，避免每次重新 clone |
+| `/srv/loongarch-runner/<abi>/_diag` | `/home/runner/_diag` | runner 诊断日志 |
+
+工作流侧用仓库变量 `LOONGARCH_CACHE_DIR` 指定缓存路径（默认
+`/srv/loongarch-cache`），必须和挂载路径一致。代理通过
+`http_proxy/https_proxy/no_proxy` 环境变量传入容器；`no_proxy` 要包含
+`*.loongnix.cn,10.140.*`。
+
+等价的手工命令（不想用脚本时）：
+
+```bash
+docker run -d --name loongarch-abi2 --restart=always \
+  -v /srv/loongarch-cache:/srv/loongarch-cache \
+  -v /srv/loongarch-runner/abi2.0/_work:/home/runner/_work \
+  -v /srv/loongarch-runner/abi2.0/_diag:/home/runner/_diag \
+  -e http_proxy -e https_proxy -e no_proxy \
+  -e RUNNER_ALLOW_RUNASROOT=1 \
+  -e RUNNER_URL=https://github.com/chenguohui/runner \
+  -e RUNNER_TOKEN=<TOKEN> -e RUNNER_NAME=loongarch-abi2 \
+  -e RUNNER_LABELS=linux,loongarch64,abi2.0 \
+  loongarch-runner:abi2.0 /home/runner-entrypoint.sh
+```
+
+容器以 root 运行，必须设置 `RUNNER_ALLOW_RUNASROOT=1`（entrypoint 已内置）。
+换 token / 重建容器时用 `--recreate`。
 
 ## CI 前置条件
 

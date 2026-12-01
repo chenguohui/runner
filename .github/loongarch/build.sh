@@ -155,7 +155,8 @@ if [[ ! -x "$SDK_DIR/dotnet" ]]; then
         SDK_SRC="$SDK_TGZ"
         [[ -f "$SDK_SRC" ]] || die "SDK tarball not found: $SDK_SRC"
     else
-        SDK_SRC="$CACHE_DIR/assets/$(basename "$SDK_URL")"
+        # Both releases ship the same file name, so key the cached tarball by ABI.
+        SDK_SRC="$CACHE_DIR/assets/$ABI-$(basename "$SDK_URL")"
         if [[ ! -f "$SDK_SRC" ]]; then
             log "downloading $SDK_URL"
             curl -fSL --retry 3 --retry-all-errors -o "$SDK_SRC.part" "$SDK_URL"
