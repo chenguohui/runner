@@ -100,8 +100,30 @@ git -C "$SRC_REPO" -c user.name="loongarch-bot" \
     tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION"
 
 log "pushing $TAG"
-git -C "$SRC_REPO" push -q "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
-    "refs/tags/$TAG"
+push_log=$(mktemp)
+if ! git -C "$SRC_REPO" push -q \
+        "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
+        "refs/tags/$TAG" 2>"$push_log"; then
+    cat "$push_log" >&2
+    if grep -q 'without .workflows. permission' "$push_log"; then
+        # The built-in token cannot push commits that touch .github/workflows
+        # (old upstream tags may differ from the default branch). Fall back to
+        # tagging the unmodified upstream commit; the patch series is versioned
+        # in this repository anyway.
+        log "workflow files differ from the default branch; tagging upstream v$VERSION instead"
+        git -C "$SRC_REPO" tag -d "$TAG" >/dev/null
+        git -C "$SRC_REPO" -c user.name="loongarch-bot" \
+            -c user.email="loongarch-bot@users.noreply.github.com" \
+            tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION (upstream commit)" \
+            "$(git -C "$SRC_REPO" rev-parse "v$VERSION^{commit}")"
+        git -C "$SRC_REPO" push -q \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
+            "refs/tags/$TAG" || die "git push failed even without the snapshot commit"
+    else
+        die "git push failed"
+    fi
+fi
+rm -f "$push_log"
 
 # ------------------------------------------------------------------- release
 body_file=$(mktemp)

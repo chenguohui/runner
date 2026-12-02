@@ -164,7 +164,12 @@ jobs:
     permissions:
       contents: write
     env:
-      GITHUB_TOKEN: ${{ github.token }}
+      # Pushing a tag whose tree touches .github/workflows requires the
+      # `workflow` scope, which the built-in token never has. If a PAT is
+      # stored as RELEASE_TOKEN it is used for the push, otherwise the
+      # built-in token is used (fine when the workflow files match the
+      # default branch).
+      GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
     steps:
       - name: Download packages
         uses: actions/download-artifact@v4
