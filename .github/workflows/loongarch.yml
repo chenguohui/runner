@@ -176,6 +176,11 @@ jobs:
       - name: Create release
         env:
           ARTS_DIR: ${{ runner.temp }}/packages
+          # Only used to push the tag: the snapshot tree carries the upstream
+          # .github/workflows/* files, and GITHUB_TOKEN can never hold the
+          # `workflow` scope needed to push those. Fine-grained PAT needs
+          # Contents: read/write + Workflows: read/write.
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           set -Eeuo pipefail
           trap 'rc=$?; echo "::error::release step failed at line $LINENO (status $rc)"' ERR

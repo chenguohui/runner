@@ -307,6 +307,9 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
    - Actions 已启用（fork 默认不启用）；
    - 默认分支上要有 `.github/workflows/loongarch.yml`，`workflow_dispatch` 才会
      出现；
+   - 仓库 secret **`RELEASE_TOKEN`**：classic PAT（`repo` + `workflow`）或 fine-grained
+     PAT（Contents read/write + Workflows read/write），release job 只用它推 tag，
+     详见「发布规则」；
    - 可选：新建 environment `loongarch-release`；要人工审批就加 required
      reviewers，不想审批就留空（或者删掉 workflow 里的 `environment:` 行）；
    - **不要**给这个仓库加 `pull_request` 触发的自托管 job。
@@ -318,10 +321,17 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
 
 ## 发布规则
 
-- tag：`v<version>-loongarch64`，**直接指向上游 `v<version>` 的 commit**（不产生新提交）。
-  这样任何版本（包括 workflow 文件与默认分支不同的老版本）都能用 `GITHUB_TOKEN`
-  推送；补丁集和确切版本记录在 tag message、release 说明和每个产物的
-  `.provenance.txt` 里；
+- tag：`v<version>-loongarch64`，指向一个**快照 commit**：上游 `v<version>` 的树 +
+  本目录 `patches/` 全部补丁，即产物实际编译的那棵树。快照 commit 的 parent 就是
+  上游 commit，上游 commit / 补丁集 revision 同时记录在 tag message、release 说明和
+  每个产物的 `.provenance.txt` 里；
+- 推这个 tag 需要 **`workflow` 权限**：快照树里带着上游 `.github/workflows/*`，老版本
+  的这些文件与默认分支不同，GitHub 不允许 `GITHUB_TOKEN`（GitHub App 身份，永远拿不到
+  `workflow` scope）创建「树里修改了 workflow 文件」的 ref。因此 workflow 用
+  `secrets.RELEASE_TOKEN`（classic PAT：`repo` + `workflow`；fine-grained：
+  Contents + Workflows 都是 read/write）只做 tag push，其余 API 仍用 `GITHUB_TOKEN`；
+  `RELEASE_TOKEN` 未配置时会退化成 `GITHUB_TOKEN`，此时只对「workflow 文件与默认分支
+  恰好一致」的版本（如 2.338.x）能推成功；
 - 一个 release 带两个 ABI 资产 + 各自的 `.sha256` / `.provenance.txt`；
 - `publish` 默认 `true`、`draft` 默认 `false`（dispatch 后直接发布）；需要先看草稿时把 `draft` 改成 `true`；
 - 若将来某个 ABI 必须改代码（补丁集不同），用
