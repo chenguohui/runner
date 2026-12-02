@@ -276,6 +276,45 @@ sudo systemctl daemon-reload && sudo ./svc.sh stop && sudo ./svc.sh start
 rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsdk,nuget}/ /srv/loongarch-cache/
 ```
 
+## 升级 runner 到最新发布版
+
+runner 是 `--disableupdate` 注册的，不会自更新；发布新的 LoongArch 包之后要手工滚一次。
+用 `runner/upgrade-runner.sh`：
+
+```bash
+# ABI2.0：lns23 上的容器（在仓库里执行）
+./.github/loongarch/runner/upgrade-runner.sh --abi abi2.0 --mode docker \
+  --container loongarch-abi2.0
+
+# ABI1.0：lns8 上的原生安装（systemd）
+./.github/loongarch/runner/upgrade-runner.sh --abi abi1.0 --mode native \
+  --dir ~/actions-runner-abi1 --proxy http://<proxy>:7890
+```
+
+lns8 上没有仓库检出时，直接把脚本拷过去跑：
+
+```bash
+scp .github/loongarch/runner/upgrade-runner.sh chenguohui@<lns8-ip>:/tmp/
+ssh -t chenguohui@<lns8-ip> \
+  'bash /tmp/upgrade-runner.sh --abi abi1.0 --mode native --dir ~/actions-runner-abi1 --proxy http://<proxy>:7890'
+```
+
+- 不带 `--version` 时取最新的 `v*-loongarch64` release（走 GitHub API，限流时显式指定，
+  例如 `--version 2.338.2`）；
+- `--check` 只比对当前/目标版本，不动服务；已是最新时默认什么都不做，`--force` 强制重装；
+- 包从 release 下载并校验 `.sha256`，缓存在 `/srv/loongarch-cache/assets`（`--cache` 可改）；
+- 升级前把 `.runner` / `.credentials*` / `.env` / `.path` / `.service` 备份到
+  `<cache>/runner-backup/<tag>-<abi>-<时间戳>/`；包本身不含这些文件，注册信息不会丢；
+- native 模式走 runner 自带的 `svc.sh stop/start`（要 sudo，`--no-sudo` 可关）；docker
+  模式是 `docker stop` → 宿主机解包 → `docker cp` → `docker start`（运行中覆盖可执行
+  文件会报 ETXTBSY，所以必须停容器）；
+- 重启后日志里出现 `A session for this runner already exists ... Conflict. Retrying` 是
+  旧会话还没过期，通常 2–3 分钟内自己恢复成 `Listening for Jobs`，属正常现象；
+- 脚本结束会打印新版本，对不上会报错并给出备份路径。
+
+回滚：把备份目录里的文件拷回 runner 目录，再用 `<cache>/assets/` 里的旧版本包覆盖一次
+（旧包只要没被删就一直在那）。
+
 ## CI 前置条件
 
 1. **两个自托管 runner**，分别跑在 ABI 容器里，label 至少要包含：
