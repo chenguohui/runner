@@ -22,7 +22,9 @@
 #     from the same patched tree. If an ABI ever needs its own code changes,
 #     pass --tag-suffix -abi1.0 and release that ABI separately.
 
-set -euo pipefail
+set -Eeuo pipefail
+# Show which line failed; the job log then points at the exact command.
+trap 'rc=$?; echo "::error::release.sh failed at line $LINENO (status $rc)" >&2' ERR
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
@@ -81,11 +83,15 @@ if ! git -C "$SRC_REPO" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; 
         "refs/tags/v$VERSION:refs/tags/v$VERSION"
 fi
 
+log "version=$VERSION tag=$TAG out_dir=$OUT_DIR"
+for a in "${assets[@]}"; do log "asset $(basename "$a")"; done
 log "building snapshot commit for $TAG"
 git -C "$SRC_REPO" checkout -q -B loongarch-release "v$VERSION"
 for p in "$SCRIPT_DIR/patches/"*.patch; do
     (cd "$SRC_REPO" && git apply "$p") || die "patch failed: $(basename "$p")"
+    log "applied $(basename "$p")"
 done
+log "HEAD after patches: $(git -C "$SRC_REPO" rev-parse --short HEAD) (upstream $(git -C "$SRC_REPO" rev-parse --short "v$VERSION^{commit}"))"
 git -C "$SRC_REPO" -c user.name="loongarch-bot" \
     -c user.email="loongarch-bot@users.noreply.github.com" \
     commit -q -am "Release linux-loongarch64 runner (${TAG})"

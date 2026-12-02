@@ -177,7 +177,11 @@ jobs:
         env:
           ARTS_DIR: ${{ runner.temp }}/packages
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::release step failed at line $LINENO (status $rc)"' ERR
+          echo "version=${{ inputs.version }} abi=${{ inputs.abi }} draft=${{ inputs.draft }}"
+          echo "downloaded packages:"
+          find "$RUNNER_TEMP/packages" -type f -printf '  %P (%s bytes)\n' | sort || true
           if [ '${{ inputs.abi }}' != 'both' ]; then
             echo "publish requires abi=both (one tag carries both assets)"
             exit 1
