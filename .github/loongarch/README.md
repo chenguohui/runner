@@ -318,7 +318,10 @@ rsync -a chenguohui@<lns23-host>:/srv/loongarch-cache/{assets,downloads,dotnetsd
 
 ## 发布规则
 
-- tag：`v<version>-loongarch64`，指向「上游 tag + 补丁」的快照 commit；
+- tag：`v<version>-loongarch64`，**直接指向上游 `v<version>` 的 commit**（不产生新提交）。
+  这样任何版本（包括 workflow 文件与默认分支不同的老版本）都能用 `GITHUB_TOKEN`
+  推送；补丁集和确切版本记录在 tag message、release 说明和每个产物的
+  `.provenance.txt` 里；
 - 一个 release 带两个 ABI 资产 + 各自的 `.sha256` / `.provenance.txt`；
 - `publish` 默认 `true`、`draft` 默认 `false`（dispatch 后直接发布）；需要先看草稿时把 `draft` 改成 `true`；
 - 若将来某个 ABI 必须改代码（补丁集不同），用

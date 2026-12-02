@@ -55,7 +55,7 @@ API="https://api.github.com/repos/$REPO"
 UPLOAD="https://uploads.github.com/repos/$REPO"
 
 log() { echo "==> $*"; }
-die() { echo "ERROR: $*" >&2; exit 1; }
+die() { echo "::error::$*"; echo "ERROR: $*" >&2; exit 1; }
 
 api() {
     curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
@@ -85,45 +85,28 @@ fi
 
 log "version=$VERSION tag=$TAG out_dir=$OUT_DIR"
 for a in "${assets[@]}"; do log "asset $(basename "$a")"; done
-log "building snapshot commit for $TAG"
-git -C "$SRC_REPO" checkout -q -B loongarch-release "v$VERSION"
-for p in "$SCRIPT_DIR/patches/"*.patch; do
-    (cd "$SRC_REPO" && git apply "$p") || die "patch failed: $(basename "$p")"
-    log "applied $(basename "$p")"
-done
-log "HEAD after patches: $(git -C "$SRC_REPO" rev-parse --short HEAD) (upstream $(git -C "$SRC_REPO" rev-parse --short "v$VERSION^{commit}"))"
+PATCH_COMMIT=$(git -C "$SRC_REPO" rev-parse HEAD)
+UPSTREAM_COMMIT=$(git -C "$SRC_REPO" rev-parse "v$VERSION^{commit}")
+log "version=$VERSION tag=$TAG out_dir=$OUT_DIR"
+for a in "${assets[@]}"; do log "asset $(basename "$a")"; done
+log "upstream commit: $UPSTREAM_COMMIT"
+log "patch series commit: $PATCH_COMMIT"
+
+# Tag the upstream commit directly. A snapshot commit would carry the patch
+# series in the tag, but any commit whose tree touches .github/workflows needs
+# the `workflow` scope, which GITHUB_TOKEN never has (old upstream tags have
+# different workflow files than the default branch). The patch revision is
+# recorded in the tag message and the release notes instead.
 git -C "$SRC_REPO" -c user.name="loongarch-bot" \
     -c user.email="loongarch-bot@users.noreply.github.com" \
-    commit -q -am "Release linux-loongarch64 runner (${TAG})"
-git -C "$SRC_REPO" -c user.name="loongarch-bot" \
-    -c user.email="loongarch-bot@users.noreply.github.com" \
-    tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION"
+    tag -a "$TAG" \
+    -m "LoongArch64 build of actions-runner $VERSION (patches at $PATCH_COMMIT)" \
+    "$UPSTREAM_COMMIT"
 
 log "pushing $TAG"
-push_log=$(mktemp)
-if ! git -C "$SRC_REPO" push -q \
-        "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
-        "refs/tags/$TAG" 2>"$push_log"; then
-    cat "$push_log" >&2
-    if grep -q 'without .workflows. permission' "$push_log"; then
-        # The built-in token cannot push commits that touch .github/workflows
-        # (old upstream tags may differ from the default branch). Fall back to
-        # tagging the unmodified upstream commit; the patch series is versioned
-        # in this repository anyway.
-        log "workflow files differ from the default branch; tagging upstream v$VERSION instead"
-        git -C "$SRC_REPO" tag -d "$TAG" >/dev/null
-        git -C "$SRC_REPO" -c user.name="loongarch-bot" \
-            -c user.email="loongarch-bot@users.noreply.github.com" \
-            tag -a "$TAG" -m "LoongArch64 build of actions-runner $VERSION (upstream commit)" \
-            "$(git -C "$SRC_REPO" rev-parse "v$VERSION^{commit}")"
-        git -C "$SRC_REPO" push -q \
-            "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
-            "refs/tags/$TAG" || die "git push failed even without the snapshot commit"
-    else
-        die "git push failed"
-    fi
-fi
-rm -f "$push_log"
+git -C "$SRC_REPO" push -q \
+    "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" \
+    "refs/tags/$TAG" || die "git push failed"
 
 # ------------------------------------------------------------------- release
 body_file=$(mktemp)
@@ -145,8 +128,11 @@ body_file=$(mktemp)
         echo '```'
         echo
     done
-    echo "Built from the upstream tag \`v$VERSION\` plus the patch series in"
-    echo "\`.github/loongarch/patches\`; see \`.github/loongarch/README.md\`."
+    echo "Upstream commit: \`$UPSTREAM_COMMIT\`"
+    echo "Patch series: \`.github/loongarch/patches\` at \`$PATCH_COMMIT\`"
+    echo
+    echo "The tag points at the upstream commit; the patch series and the exact"
+    echo "build inputs are listed above and in each \`.provenance.txt\`."
 } > "$body_file"
 
 log "creating release $TAG (draft=$DRAFT)"

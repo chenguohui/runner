@@ -164,12 +164,7 @@ jobs:
     permissions:
       contents: write
     env:
-      # Pushing a tag whose tree touches .github/workflows requires the
-      # `workflow` scope, which the built-in token never has. If a PAT is
-      # stored as RELEASE_TOKEN it is used for the push, otherwise the
-      # built-in token is used (fine when the workflow files match the
-      # default branch).
-      GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Download packages
         uses: actions/download-artifact@v4
@@ -198,11 +193,7 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}.git" "$work"
           git -C "$work" fetch -q --depth 1 https://github.com/actions/runner.git \
             "refs/tags/v${{ inputs.version }}:refs/tags/v${{ inputs.version }}"
-          # release.sh checks out the upstream tag inside this clone, which
-          # makes .github/loongarch (script + patches) disappear. Stage them
-          # outside the clone before that happens.
-          cp -a "$work/.github/loongarch" "$RUNNER_TEMP/loongarch-scripts"
           SRC_REPO="$work" \
-            "$RUNNER_TEMP/loongarch-scripts/release.sh" \
+            "$work/.github/loongarch/release.sh" \
               --version "${{ inputs.version }}" \
               --draft "${{ inputs.draft }}"
