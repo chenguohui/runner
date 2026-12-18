@@ -81,7 +81,7 @@ set -a
 set +a
 
 : "${NODE_URL:?NODE_URL missing in $ENV_FILE}"
-: "${NODE20_VERSION:?NODE20_VERSION missing in $ENV_FILE}"
+: "${NODE24_VERSION:?NODE24_VERSION missing in $ENV_FILE}"
 : "${SDK_VERSION:?SDK_VERSION missing in $ENV_FILE}"
 
 # curl 7.61 (Loongnix 8) does not know --retry-all-errors; 7.71+ does.
@@ -134,6 +134,11 @@ src_version=$(cat "$WORK_DIR/src/runnerversion")
 [[ "$src_version" == "$VERSION" ]] \
     || die "tag v$VERSION contains runnerversion '$src_version'"
 
+# git apply below needs a repository of its own: if the scratch tree happens to
+# live inside another checkout (e.g. --cache points inside this repo), git would
+# otherwise discover the parent repository and resolve the patch paths there.
+git -C "$WORK_DIR" init -q
+
 # ------------------------------------------------------------------- patches
 shopt -s nullglob
 patches=("$SCRIPT_DIR/patches/"*.patch)
@@ -149,19 +154,17 @@ Hint: cd $WORK_DIR && git apply --reject $(basename "$p")"
     log "applied $(basename "$p")"
 done
 
-# Make the node version assignments overridable from the environment. Doing it
+# Make the node version assignment overridable from the environment. Doing it
 # here (instead of in the patch) keeps the patch independent of the exact node
-# versions a given upstream tag pins.
-sed -i -E 's/^NODE20_VERSION="([0-9][^"]*)"/NODE20_VERSION="${NODE20_VERSION:-\1}"/' \
+# version a given upstream tag pins. (actions/runner 2.339+ only bundles
+# node24; node20 was removed upstream.)
+sed -i -E 's/^NODE24_VERSION="([0-9][^"]*)"/NODE24_VERSION="${NODE24_VERSION:-\1}"/' \
     "$WORK_DIR/src/Misc/externals.sh"
-sed -i -E 's/^NODE24_VERSION="([0-9][^"]*)"/NODE24_VERSION="${NODE24_VERSION-\1}"/' \
-    "$WORK_DIR/src/Misc/externals.sh"
-grep -q '^NODE20_VERSION="${NODE20_VERSION:-' "$WORK_DIR/src/Misc/externals.sh" \
-    || die "could not make NODE20_VERSION overridable in externals.sh"
+grep -q '^NODE24_VERSION="${NODE24_VERSION:-' "$WORK_DIR/src/Misc/externals.sh" \
+    || die "could not make NODE24_VERSION overridable in externals.sh"
 
 # src/dir.proj calls `git rev-parse HEAD` and `git update-index`, so the build
 # tree must be a git repository even though it came from `git archive`.
-git -C "$WORK_DIR" init -q
 git -C "$WORK_DIR" -c user.name="loongarch-build" \
     -c user.email="loongarch-build@localhost" add -A
 git -C "$WORK_DIR" -c user.name="loongarch-build" \
@@ -245,15 +248,11 @@ fetch_cached() {
     die "failed to download $url"
 }
 
-fetch_cached "$NODE_URL/v${NODE20_VERSION}/node-v${NODE20_VERSION}-linux-loong64.tar.gz"
-if [[ -n "$NODE24_VERSION" ]]; then
-    fetch_cached "$NODE_URL/v${NODE24_VERSION}/node-v${NODE24_VERSION}-linux-loong64.tar.gz"
-fi
+fetch_cached "$NODE_URL/v${NODE24_VERSION}/node-v${NODE24_VERSION}-linux-loong64.tar.gz"
 
 # --------------------------------------------------------------------- build
 export LOONGARCH_NODE_URL="$NODE_URL"
-export NODE20_VERSION
-export NODE24_VERSION="${NODE24_VERSION:-}"
+export NODE24_VERSION
 
 (
     cd "$WORK_DIR/src"
@@ -278,14 +277,7 @@ if [[ $SKIP_SMOKE -eq 0 ]]; then
     smoke_dir=$(mktemp -d)
     tar -xzf "$OUT_DIR/$PKG_NAME" -C "$smoke_dir"
     "$smoke_dir/bin/Runner.Listener" --version || die "Runner.Listener --version failed"
-    "$smoke_dir/externals/node20/bin/node" -v || die "node20 failed to run"
-    if [[ -d "$smoke_dir/externals/node24" ]]; then
-        "$smoke_dir/externals/node24/bin/node" -v || die "node24 failed to run"
-    elif [[ -n "$NODE24_VERSION" ]]; then
-        die "NODE24_VERSION is set but externals/node24 is missing"
-    else
-        echo "node24: not shipped (node20-only build)"
-    fi
+    "$smoke_dir/externals/node24/bin/node" -v || die "node24 failed to run"
     rm -rf "$smoke_dir"
 fi
 
@@ -300,8 +292,8 @@ PROV="$OUT_DIR/$PKG_NAME.provenance.txt"
     echo "sdk_version: $SDK_VERSION"
     echo "sdk_sha256: ${SDK_SHA256:-unknown}"
     echo "node_url: $NODE_URL"
-    echo "node20_version: $NODE20_VERSION"
-    echo "node24_version: ${NODE24_VERSION:-<none>}"
+    echo "node20_version: <none>"
+    echo "node24_version: $NODE24_VERSION"
     echo "upstream_tag: v$VERSION"
     echo "build_commit: $BUILD_COMMIT"
     echo "patch_sha256:"

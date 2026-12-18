@@ -19,6 +19,7 @@ tag 为基线，叠加一组与 ABI 无关的补丁，再用每个 ABI 自己的
     0003-runtime-identifiers.patch
     0004-devsh.patch
     0005-externals-node.patch
+    0006-dirproj-commit.patch
   build.sh                   # 唯一的构建入口（本地 / CI 共用）
   run-in-container.sh        # 在对应 ABI 的 docker 镜像里跑 build.sh
   release.sh                 # 建 tag + 建 release + 上传资产
@@ -36,27 +37,23 @@ tag 为基线，叠加一组与 ABI 无关的补丁，再用每个 ABI 自己的
 | 容器镜像 | `cr.loongnix.cn/loongson/loongnix-server:8.4` | `lcr.loongnix.cn/loongnix-server/loongnix-server:23.3` |
 | .NET SDK | 8.0.134（LoongArch 无 8.0.4xx） | 8.0.134 |
 | SDK 来源 | 内网 ftp 转存到 release asset | `github.com/loongson/dotnet` 转存 |
-| Node 20 | 20.19.4（Loongnix 镜像） | 20.20.2（unofficial-builds） |
-| Node 24 | **无**，用 22.16.0 桥接（放进 `externals/node24`） | 24.22.1 |
+| Node 24 | 24.22.3（龙芯官方 mirror） | 24.24.0（unofficial-builds） |
 
-### 关于 ABI1.0 的 node24
+### 关于 Node.js（actions/runner 2.339+）
 
-Loongnix 的 ABI1.0 只提供到 node 22.16.0，而 runner 2.338.x 的内部 node 默认是
-`node24`（`hashFiles()`、`./run.sh --check`、内部 js 脚本都走
-`externals/node24/bin/node`），并且服务端正在把 node20 action 强制迁移到 node24。
+上游 actions/runner 2.339 起移除了自带的 node20（`externals/node20`），所有 JS
+action 与 runner 内部操作（`hashFiles()`、`./run.sh --check` 等）固定使用
+`externals/node24` 里的 node24。因此本仓库也只打包 node24：
 
-因此 ABI1.0 默认使用 **bridge**：把 node22.16.0 放进 `externals/node24`。真实
-node20 仍在 `externals/node20`。副作用：这些 action 里 `process.version` 显示
-`v22.16.0`。
+| ABI | node24 来源 | 版本 |
+|---|---|---|
+| abi1.0 | `https://ftp.loongnix.cn/nodejs/LoongArch/dist` | 24.22.3 |
+| abi2.0 | `https://unofficial-builds.nodejs.org/download/release` | 24.24.0 |
 
-如果确实要「只保留 node20」，把 `abi1.0.env` 里的 `NODE24_VERSION` 置空，并给
-runner 的 `.env` 加上：
-
-```
-ACTIONS_RUNNER_FORCED_INTERNAL_NODE_VERSION=node20
-```
-
-此时任何 `using: node24` 的 action 都会失败，请在部署文档里写清楚。
+ABI1.0 以前没有 node24，曾把 node22.16.0 放进 `externals/node24` 桥接；现在龙芯
+已发布 ABI1.0 的 node24（以及 20.x / 22.x / 26.x 等版本，见
+<https://www.loongnix.cn/zh/api/nodejs/>），`abi1.0.env` 已改用真正的 24.22.3。
+升级 node 时只需要改 `abiX.env` 里的 `NODE24_VERSION`；可用版本以该页面为准。
 
 ### SDK 资产准备（一次性）
 
@@ -213,13 +210,12 @@ sudo mkdir -p /srv/loongarch-cache
 sudo chown -R "$USER":"$USER" /srv/loongarch-cache
 ```
 
-**3. 取 runner 包**（从 lns23 上拷 2.338.2 的 bridge 版，不要用 2.337.0 那个只有
-node22 的包）：
+**3. 取 runner 包**（从 lns23 上拷当前最新 abi1.0 包）：
 
 ```bash
-scp chenguohui@<lns23-host>:/srv/loongarch-cache/out/actions-runner-linux-loongarch64-2.338.2-abi1.0.tar.gz ~/
+scp chenguohui@<lns23-host>:/srv/loongarch-cache/out/actions-runner-linux-loongarch64-<version>-abi1.0.tar.gz ~/
 mkdir -p ~/actions-runner-abi1
-tar xzf ~/actions-runner-linux-loongarch64-2.338.2-abi1.0.tar.gz -C ~/actions-runner-abi1
+tar xzf ~/actions-runner-linux-loongarch64-<version>-abi1.0.tar.gz -C ~/actions-runner-abi1
 ```
 
 **4. 注册**（token 获取方式见上一节）：
@@ -353,10 +349,9 @@ ssh -t chenguohui@<lns8-ip> \
      reviewers，不想审批就留空（或者删掉 workflow 里的 `environment:` 行）；
    - **不要**给这个仓库加 `pull_request` 触发的自托管 job。
 
-6. **Bootstrap**：build job 末尾的 `actions/upload-artifact` 是 JS action，需要
-   runner 能跑 node20/node24。用 2.338.2 的 bridge 包（`externals/node20` 是真
-   node20，`externals/node24` 里是 node22）没问题；2.337.0 那个只有
-   `externals/node22` 的旧包不要用来跑这个 workflow。
+6. **Bootstrap**：build job 末尾的 `actions/upload-artifact` 是 JS action。当前
+   runner（2.339+）自带 node24，可直接运行；不要再使用只带 node20/node22 的
+   旧包来跑这个 workflow。
 
 ## 发布规则
 
@@ -390,18 +385,21 @@ ssh -t chenguohui@<lns8-ip> \
    git diff -- <files> > .github/loongarch/patches/000x-....patch
    ```
 
-   同时检查 `abiX.env`：SDK 版本（取 LoongArch 最新 8.0.1xx）、node 版本（跟随
-   上游 NODE20/NODE24 版本，ABI1.0 注意 node24 仍然只能桥接）。
+   同时检查 `abiX.env`：SDK 版本（取 LoongArch 最新 8.0.1xx）、node 版本（2.339+
+   只有 `NODE24_VERSION`；ABI1.0 的可用 node 版本见 loongnix.cn 的
+   <https://www.loongnix.cn/zh/api/nodejs/>）。
 
    补丁 0005 只追加 loongarch 分支、不绑定具体 node 版本；externals.sh 里的
-   `NODE20_VERSION/NODE24_VERSION` 由 build.sh 用 sed 改成可被环境变量覆盖，
-   所以 2.337.0 / 2.338.0 / 2.338.1 / 2.338.2 等 tag 都能直接复用同一套补丁。
+   `NODE24_VERSION` 由 build.sh 用 sed 改成可被环境变量覆盖。
 4. 冒烟通过后再次触发，`publish=true` 发布。
 
 ## 已知限制
 
 - ABI1.0 / ABI2.0 产物不能混用（glibc 基线不同，SDK 也是两份不同二进制）。
-- ABI1.0 没有真正的 node24；bridge 的兼容性需按实际 action 验证。
+- ABI1.0 的 node24 来自龙芯官方 mirror（当前 24.22.3），版本号可能低于上游
+  pin 的版本（当前 24.24.0）；实际 action 的兼容性需按需验证。
+- 当前 `build.sh` / 补丁集面向 actions/runner 2.339+（上游已移除 node20）。
+  如需重建成 2.338.x，请用旧的补丁提交。
 - 暂不做 `linux-musl-loongarch64`（alpine）；`abiX.env` 预留了 `FLAVOR`，将来
   增加 `alpine` 配置即可。
 - 自托管 runner 跑在公共 fork 上：只允许 `workflow_dispatch` / `schedule`，
