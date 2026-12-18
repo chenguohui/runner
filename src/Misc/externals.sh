@@ -172,3 +172,11 @@ fi
 if [[ "$PACKAGERUNTIME" == "linux-arm64" ]]; then
     acquireExternalTool "$NODE_URL/v${NODE24_VERSION}/node-v${NODE24_VERSION}-linux-arm64.tar.gz" node24 fix_nested_dir
 fi
+
+# LoongArch64: Node.js builds come from LoongArch-specific mirrors. The node
+# version can be overridden from the environment (build.sh rewrites the
+# NODE24_VERSION assignment above to make that work).
+if [[ "$PACKAGERUNTIME" == "linux-loongarch64" ]]; then
+    LOONGARCH_NODE_URL="${LOONGARCH_NODE_URL:-$NODE_URL}"
+    acquireExternalTool "$LOONGARCH_NODE_URL/v${NODE24_VERSION}/node-v${NODE24_VERSION}-linux-loong64.tar.gz" node24 fix_nested_dir
+fi
