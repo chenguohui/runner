@@ -301,6 +301,8 @@ ssh -t chenguohui@<lns8-ip> \
 - 包从 release 下载并校验 `.sha256`，缓存在 `/srv/loongarch-cache/assets`（`--cache` 可改）；
 - 升级前把 `.runner` / `.credentials*` / `.env` / `.path` / `.service` 备份到
   `<cache>/runner-backup/<tag>-<abi>-<时间戳>/`；包本身不含这些文件，注册信息不会丢；
+- 解包覆盖后会删掉新包已不再包含的 `externals/*` 子目录（例如 2.339 移除了
+  `externals/node20`），避免旧组件残留；`_work` / `_diag` 与注册文件不受影响；
 - native 模式走 runner 自带的 `svc.sh stop/start`（要 sudo，`--no-sudo` 可关）；docker
   模式是 `docker stop` → 宿主机解包 → `docker cp` → `docker start`（运行中覆盖可执行
   文件会报 ETXTBSY，所以必须停容器）；

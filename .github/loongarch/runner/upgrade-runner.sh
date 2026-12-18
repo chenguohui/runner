@@ -133,6 +133,32 @@ case "$MODE" in
     *) die "unknown mode: $MODE (native|docker)" ;;
 esac
 
+# Extracting a package over an existing install keeps files/directories that the
+# new release no longer ships (upstream 2.339 dropped externals/node20). Prune
+# top-level entries under externals/ that are absent from the package so the
+# install tree matches the release; registration/work/diag are not touched.
+prune_obsolete_externals() {
+    local keep name
+    keep=$(tar -tzf "$PKG" | awk -F/ '$1=="." && $2=="externals" && $3!="" {print $3}' | sort -u)
+    if [[ "$MODE" == docker ]]; then
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            if ! grep -qxF "$name" <<<"$keep"; then
+                log "removing obsolete externals/$name"
+                docker exec "$CONTAINER" rm -rf "$RUNNER_DIR/externals/$name"
+            fi
+        done < <(docker exec "$CONTAINER" ls -1 "$RUNNER_DIR/externals" 2>/dev/null || true)
+    else
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            if ! grep -qxF "$name" <<<"$keep"; then
+                log "removing obsolete externals/$name"
+                rm -rf "$RUNNER_DIR/externals/$name"
+            fi
+        done < <(ls -1 "$RUNNER_DIR/externals" 2>/dev/null || true)
+    fi
+}
+
 log "abi=$ABI mode=$MODE target=$TAG dir=$RUNNER_DIR"
 old_version=$(current_version)
 log "current version: $old_version"
@@ -184,6 +210,7 @@ fi
 stop_runner
 install_package
 start_runner
+prune_obsolete_externals
 
 sleep 3
 new_version=$(current_version)
